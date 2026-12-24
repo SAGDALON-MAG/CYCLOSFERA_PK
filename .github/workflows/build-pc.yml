@@ -35,9 +35,11 @@ jobs:
           node-version: "20"
 
       - name: Создать проект Tauri и нарезать иконку из www/index.html
+        shell: bash
         run: |
-          python3 -m pip install --quiet pillow
-          python3 - <<'EOF'
+          PY=$(command -v python3 || command -v python)
+          "$PY" -m pip install --quiet pillow
+          "$PY" - <<'EOF'
           import base64
           import io
           import json
@@ -58,9 +60,9 @@ jobs:
           img.save("app-icon.png")
           EOF
           npm install --no-save @tauri-apps/cli@2
-          npx tauri init --ci --app-name "ЦИКЛОСФЕРА" --window-title "ЦИКЛОСФЕРА — Колесо 13 Лун" --frontend-dist "../www" --dev-url "../www"
+          npx tauri init --ci --app-name "ЦИКЛОСФЕРА" --window-title "ЦИКЛОСФЕРА — Колесо 13 Лун" --frontend-dist "../www" --dev-url "http://localhost:1420"
           npx tauri icon app-icon.png
-          python3 - <<'EOF'
+          "$PY" - <<'EOF'
           import json
           from pathlib import Path
 
@@ -77,6 +79,7 @@ jobs:
           EOF
 
       - name: Собрать установщик
+        shell: bash
         run: npx tauri build
 
       - name: Выгрузить готовые файлы
