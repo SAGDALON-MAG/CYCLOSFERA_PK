@@ -1,0 +1,90 @@
+name: Build PC App (Tauri)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-pc:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: cyclosfera-7-windows
+          - os: macos-latest
+            name: cyclosfera-7-macos
+          - os: ubuntu-22.04
+            name: cyclosfera-7-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Забрать файлы репозитория
+        uses: actions/checkout@v4
+
+      - name: Системные библиотеки для Linux
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Установить Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Установить Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Создать проект Tauri и нарезать иконку из www/index.html
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'EOF'
+          import base64
+          import io
+          import json
+          import re
+          import urllib.parse
+          from pathlib import Path
+          from PIL import Image
+
+          html = Path("www/index.html").read_text(encoding="utf-8")
+          m = re.search(r'<link rel="manifest" href="data:application/manifest\+json,([^"]+)"', html)
+          manifest = json.loads(urllib.parse.unquote(m.group(1)))
+          icon_uri = next(
+              ic["src"] for ic in manifest["icons"]
+              if ic.get("sizes") == "512x512" and ic.get("purpose") == "any"
+          )
+          raw = base64.b64decode(icon_uri.split(",", 1)[1])
+          img = Image.open(io.BytesIO(raw)).convert("RGBA")
+          img.save("app-icon.png")
+          EOF
+          npm install --no-save @tauri-apps/cli@2
+          npx tauri init --ci --app-name "ЦИКЛОСФЕРА" --window-title "ЦИКЛОСФЕРА — Колесо 13 Лун" --frontend-dist "../www" --dev-url "../www"
+          npx tauri icon app-icon.png
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          cfg_path = Path("src-tauri/tauri.conf.json")
+          cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+          cfg["version"] = "7.0.2"
+          cfg["identifier"] = "ru.sagdalon.cyclosfera"
+          cfg["app"]["withGlobalTauri"] = False
+          cfg["app"]["windows"][0]["width"] = 1120
+          cfg["app"]["windows"][0]["height"] = 780
+          cfg["bundle"]["active"] = True
+          cfg["bundle"]["targets"] = "all"
+          cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+          EOF
+
+      - name: Собрать установщик
+        run: npx tauri build
+
+      - name: Выгрузить готовые файлы
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/appimage/*.AppImage
