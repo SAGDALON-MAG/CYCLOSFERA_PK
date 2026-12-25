@@ -11,7 +11,7 @@ jobs:
         include:
           - os: windows-latest
             name: cyclosfera-7-windows
-          - os: macos-latest
+          - os: macos-14
             name: cyclosfera-7-macos
           - os: ubuntu-22.04
             name: cyclosfera-7-linux
@@ -29,14 +29,15 @@ jobs:
       - name: Установить Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Установить Node.js
+      - name: Установить Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
-      - name: Создать проект Tauri и нарезать иконку из www/index.html
+      - name: Подготовить проект Tauri и иконку
         shell: bash
         run: |
+          set -euo pipefail
           PY=$(command -v python3 || command -v python)
           "$PY" -m pip install --quiet pillow
           "$PY" - <<'EOF'
@@ -50,33 +51,80 @@ jobs:
 
           html = Path("www/index.html").read_text(encoding="utf-8")
           m = re.search(r'<link rel="manifest" href="data:application/manifest\+json,([^"]+)"', html)
-          manifest = json.loads(urllib.parse.unquote(m.group(1)))
-          icon_uri = next(
-              ic["src"] for ic in manifest["icons"]
-              if ic.get("sizes") == "512x512" and ic.get("purpose") == "any"
-          )
-          raw = base64.b64decode(icon_uri.split(",", 1)[1])
-          img = Image.open(io.BytesIO(raw)).convert("RGBA")
+          img = None
+          if m:
+              manifest = json.loads(urllib.parse.unquote(m.group(1)))
+              icons = manifest.get("icons") or []
+              pick = next((ic for ic in icons if ic.get("sizes") == "512x512"), icons[0] if icons else None)
+              if pick and "," in pick.get("src", ""):
+                  raw = base64.b64decode(pick["src"].split(",", 1)[1])
+                  img = Image.open(io.BytesIO(raw)).convert("RGBA").resize((512, 512), Image.LANCZOS)
+          if img is None:
+              img = Image.new("RGBA", (512, 512), (2, 3, 6, 255))
           img.save("app-icon.png")
+
+          Path("src-tauri/src").mkdir(parents=True, exist_ok=True)
+          Path("src-tauri/Cargo.toml").write_text(
+              '[package]\n'
+              'name = "cyclosfera"\n'
+              'version = "7.0.2"\n'
+              'edition = "2021"\n\n'
+              '[build-dependencies]\n'
+              'tauri-build = { version = "2", features = [] }\n\n'
+              '[dependencies]\n'
+              'tauri = { version = "2", features = [] }\n',
+              encoding="utf-8",
+          )
+          Path("src-tauri/build.rs").write_text(
+              'fn main() {\n    tauri_build::build()\n}\n',
+              encoding="utf-8",
+          )
+          Path("src-tauri/src/main.rs").write_text(
+              '#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]\n\n'
+              'fn main() {\n'
+              '    tauri::Builder::default()\n'
+              '        .run(tauri::generate_context!())\n'
+              '        .expect("error while running tauri application");\n'
+              '}\n',
+              encoding="utf-8",
+          )
+          cfg = {
+              "$schema": "https://tauri.app",
+              "productName": "ЦИКЛОСФЕРА",
+              "version": "7.0.2",
+              "identifier": "ru.sagdalon.cyclosfera",
+              "build": {
+                  "frontendDist": "../www"
+              },
+              "app": {
+                  "withGlobalTauri": False,
+                  "windows": [
+                      {
+                          "title": "ЦИКЛОСФЕРА — Колесо 13 Лун",
+                          "width": 1120,
+                          "height": 780
+                      }
+                  ]
+              },
+              "bundle": {
+                  "active": True,
+                  "targets": "all",
+                  "icon": [
+                      "icons/32x32.png",
+                      "icons/128x128.png",
+                      "icons/128x128@2x.png",
+                      "icons/icon.icns",
+                      "icons/icon.ico"
+                  ]
+              }
+          }
+          Path("src-tauri/tauri.conf.json").write_text(
+              json.dumps(cfg, ensure_ascii=False, indent=2),
+              encoding="utf-8",
+          )
           EOF
           npm install --no-save @tauri-apps/cli@2
-          npx tauri init --ci --app-name "ЦИКЛОСФЕРА" --window-title "ЦИКЛОСФЕРА — Колесо 13 Лун" --frontend-dist "../www" --dev-url "http://localhost:1420"
           npx tauri icon app-icon.png
-          "$PY" - <<'EOF'
-          import json
-          from pathlib import Path
-
-          cfg_path = Path("src-tauri/tauri.conf.json")
-          cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-          cfg["version"] = "7.0.2"
-          cfg["identifier"] = "ru.sagdalon.cyclosfera"
-          cfg["app"]["withGlobalTauri"] = False
-          cfg["app"]["windows"][0]["width"] = 1120
-          cfg["app"]["windows"][0]["height"] = 780
-          cfg["bundle"]["active"] = True
-          cfg["bundle"]["targets"] = "all"
-          cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-          EOF
 
       - name: Собрать установщик
         shell: bash
