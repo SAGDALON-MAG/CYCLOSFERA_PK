@@ -11,7 +11,7 @@ jobs:
         include:
           - os: windows-latest
             name: cyclosfera-7-windows
-          - os: macos-latest
+          - os: macos-15
             name: cyclosfera-7-macos
           - os: ubuntu-22.04
             name: cyclosfera-7-linux
@@ -141,7 +141,7 @@ jobs:
         run: npx tauri build
 
       - name: Выгрузить готовые файлы
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.name }}
           path: |
