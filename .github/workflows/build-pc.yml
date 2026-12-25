@@ -11,14 +11,14 @@ jobs:
         include:
           - os: windows-latest
             name: cyclosfera-7-windows
-          - os: macos-14
+          - os: macos-latest
             name: cyclosfera-7-macos
           - os: ubuntu-22.04
             name: cyclosfera-7-linux
     runs-on: ${{ matrix.os }}
     steps:
       - name: Забрать файлы репозитория
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Системные библиотеки для Linux
         if: matrix.os == 'ubuntu-22.04'
@@ -30,7 +30,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Установить Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
@@ -69,6 +69,9 @@ jobs:
               'name = "cyclosfera"\n'
               'version = "7.0.2"\n'
               'edition = "2021"\n\n'
+              '[lib]\n'
+              'name = "cyclosfera_lib"\n'
+              'crate-type = ["staticlib", "cdylib", "rlib"]\n\n'
               '[build-dependencies]\n'
               'tauri-build = { version = "2", features = [] }\n\n'
               '[dependencies]\n'
@@ -79,12 +82,19 @@ jobs:
               'fn main() {\n    tauri_build::build()\n}\n',
               encoding="utf-8",
           )
-          Path("src-tauri/src/main.rs").write_text(
-              '#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]\n\n'
-              'fn main() {\n'
+          Path("src-tauri/src/lib.rs").write_text(
+              '#[cfg_attr(mobile, tauri::mobile_entry_point)]\n'
+              'pub fn run() {\n'
               '    tauri::Builder::default()\n'
               '        .run(tauri::generate_context!())\n'
               '        .expect("error while running tauri application");\n'
+              '}\n',
+              encoding="utf-8",
+          )
+          Path("src-tauri/src/main.rs").write_text(
+              '#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]\n\n'
+              'fn main() {\n'
+              '    cyclosfera_lib::run();\n'
               '}\n',
               encoding="utf-8",
           )
